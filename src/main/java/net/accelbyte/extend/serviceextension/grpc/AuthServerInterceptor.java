@@ -62,7 +62,6 @@ public class AuthServerInterceptor implements ServerInterceptor {
             }
 
             final String authToken = authTypeToken[1];
-            log.debug("TOKEN: {}",authToken);
             MethodDescriptor<ReqT, RespT> methodDesc = call.getMethodDescriptor();
             Object methodSchemaDesc = methodDesc.getSchemaDescriptor();
             if (!(methodSchemaDesc instanceof ProtoMethodDescriptorSupplier)) {
