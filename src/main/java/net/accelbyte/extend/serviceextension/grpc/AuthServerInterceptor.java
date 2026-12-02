@@ -4,6 +4,7 @@ import com.google.protobuf.Descriptors;
 import io.grpc.*;
 import io.grpc.protobuf.ProtoMethodDescriptorSupplier;
 import lombok.extern.slf4j.Slf4j;
+import net.accelbyte.extend.serviceextension.observability.Obs;
 import net.accelbyte.sdk.core.AccelByteSDK;
 import net.accelbyte.sdk.core.validator.UserAuthContext;
 import org.lognet.springboot.grpc.GRpcGlobalInterceptor;
@@ -47,7 +48,6 @@ public class AuthServerInterceptor implements ServerInterceptor {
             return next.startCall(call, headers);
         }
 
-        log.info("AuthServerInterceptor::interceptCall start");
         try {
             final String authHeader = headers.get(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER));
 
@@ -78,17 +78,22 @@ public class AuthServerInterceptor implements ServerInterceptor {
                 throw new Exception("Auth token validation failed");
             }
         } catch (Exception e) {
-            log.info("Authorization error: " + e.getMessage());
-            log.error("Authorization error", e);
-            unAuthorizedCall(call, headers, e);
+            // A rejected token is an expected outcome, not a fault in the app.
+            Obs.recordClientError(log, e, "call not authorized");
+            unAuthorizedCall(call, e);
+
+            // The call is closed: return a listener that ignores the request, so the service
+            // method never runs for an unauthorized call.
+            return new ServerCall.Listener<>() {};
         }
 
         return next.startCall(call, headers);
     }
 
-    private <ReqT, RespT> void unAuthorizedCall(ServerCall<ReqT, RespT> call, Metadata headers, Exception e) {
+    private <ReqT, RespT> void unAuthorizedCall(ServerCall<ReqT, RespT> call, Exception e) {
         String reason = e.getLocalizedMessage();
         String message = "Call not authorized: [%s]".formatted(reason);
-        call.close(Status.UNAUTHENTICATED.withDescription(message).withCause(e), headers);
+        // Empty trailers: the request headers carry the caller's token and must not be sent back.
+        call.close(Status.UNAUTHENTICATED.withDescription(message).withCause(e), new Metadata());
     }
 }
